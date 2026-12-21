@@ -3,8 +3,16 @@ import { resolve } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { flat } from '../build/index.js';
 
-const entryPoint = resolve(process.argv[2]);
-const outputFile = resolve(process.argv[3]);
+const [entryPoint, outputFile, ...extraArgs] = process.argv.slice(2);
+if (!entryPoint || !outputFile || extraArgs.length) {
+  console.error('Usage: ts-flat <entry> <output>');
+  process.exit(1);
+}
 
-const output = await flat(entryPoint);
-await writeFile(outputFile, output);
+try {
+  const output = await flat(entryPoint);
+  await writeFile(resolve(outputFile), output);
+} catch (error) {
+  console.error(`ts-flat: ${error.message}`);
+  process.exitCode = 1;
+}

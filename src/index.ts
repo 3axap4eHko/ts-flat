@@ -1,50 +1,45 @@
-import { resolve, dirname } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { parse, print } from '@swc/core';
-import type { Program, Statement } from '@swc/core';
+import type { ModuleItem } from '@swc/core';
 
-export const flat = async (entryPoint: string) => {
-  const astMap = new Map<string, Program>();
-  const processQueue: string[] = [entryPoint];
-  const priority = new Set<string>(processQueue);
+function localImportPath(filename: string, specifier: string): string | undefined {
+  if (!isAbsolute(specifier) && !/^\.\.?[/\\]/.test(specifier)) return;
 
-  while (processQueue.length) {
-    const filename = processQueue.shift();
-    if (filename && !astMap.has(filename)) {
-      const source = await readFile(filename, 'utf-8');
-      const ast = await parse(source, { syntax: "typescript" });
-      astMap.set(filename, ast);
-      for (const [index, node] of ast.body.entries()) {
-        if (node.type === 'ImportDeclaration') {
-          const directory = dirname(filename);
-          const importFilename = resolve(directory, node.source.value).replace(/(.([mc])?[jt]s(x)?)?$/, '.$2ts$3');
-          if (!astMap.has(importFilename)) {
-            processQueue.push(importFilename);
-          }
-          priority.delete(importFilename);
-          priority.add(importFilename);
-          ast.body[index] = {
-            type: 'EmptyStatement',
-            span: {
-              start: 0,
-              end: 0,
-              ctxt: 0,
-            }
-          } satisfies Statement;
-        } else if (node.type === 'ExportDeclaration') {
-          ast.body[index] = node.declaration;
-        }
-      }
-    }
-  }
+  const path = resolve(dirname(filename), specifier);
+  if (/\.(?:[cm]?ts|tsx)$/.test(path)) return path;
+  if (/\.(?:[cm]?js|jsx)$/.test(path)) return path.replace(/\.([cm]?)js(x?)$/, '.$1ts$2');
+  return `${path}.ts`;
+}
 
+export async function flat(entryPoint: string): Promise<string> {
+  const visited = new Set<string>();
   const scripts: string[] = [];
 
-  for (const filename of priority) {
-    const ast = astMap.get(filename)!;
+  async function visit(filename: string): Promise<void> {
+    if (visited.has(filename)) return;
+    visited.add(filename);
+
+    const source = await readFile(filename, 'utf-8');
+    const ast = await parse(source, { syntax: 'typescript', tsx: filename.endsWith('.tsx') });
+    const body: ModuleItem[] = [];
+
+    for (const node of ast.body) {
+      if (node.type === 'ImportDeclaration') {
+        const dependency = localImportPath(filename, node.source.value);
+        if (dependency) {
+          await visit(dependency);
+          continue;
+        }
+      }
+      body.push(node.type === 'ExportDeclaration' ? node.declaration : node);
+    }
+
+    ast.body = body;
     const { code } = await print(ast);
-    scripts.unshift(code);
+    scripts.push(code);
   }
 
-  return scripts.join('\n').replace(/\n;/g, '');
+  await visit(resolve(entryPoint));
+  return scripts.join('\n');
 }

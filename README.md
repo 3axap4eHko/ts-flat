@@ -1,6 +1,6 @@
 # TS Flat
 
-Flattens a TypeScript project into a single output file by inlining the contents of all imported modules. Useful for creating single-file distributions, analyzing dependencies, or preparing code for environments that require a single file.
+Flattens a TypeScript project into a single output file by inlining local modules. Useful for creating single-file distributions, analyzing dependencies, or preparing code for environments that require a single file.
 
 ## Installation
 
@@ -35,18 +35,21 @@ const flattened = await flat('src/index.ts');
 
 ## How It Works
 
-1. Parses your entry file using SWC's TypeScript parser
-2. Recursively follows and inlines all local imports
-3. Removes import statements and converts exports to regular declarations
-4. Orders dependencies correctly to maintain execution order
-5. Outputs a single concatenated file
+1. Parses the entry file and follows static local imports in source order.
+2. Emits each local dependency once. For imports without cycles, dependencies come before the files that import them.
+3. Removes the inlined imports and strips `export` from named declarations. Imports from packages and Node built-ins stay in the output.
+
+`ts-flat-dir` applies exclusions to the full set of matches, copies declaration files as-is, and reports an error when two inputs would write to the same output filename. It warns before replacing an existing output file.
 
 ## Limitations
 
 - **TypeScript only**: All imported modules must be TypeScript files (`.ts`, `.mts`, `.cts`, `.tsx`)
 - **Named exports only**: Only handles named export declarations (not `export default` or `export * from`)
-- **Local imports only**: External package imports are not processed
-- **ESM imports required**: Uses explicit file paths as per ESM specification (no directory imports)
+- **Explicit local paths**: Directory imports and TypeScript path aliases are not resolved. Local imported names must match their declarations, and inlined files must have distinct top-level bindings.
+
+## Development
+
+Use `npm ci --ignore-scripts` to install the locked dependencies, `npm test` to build and test, and `npm pack --dry-run` to inspect the published files.
 
 
 ## License
