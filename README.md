@@ -51,6 +51,17 @@ const flattened = await flat('src/index.ts');
 
 Use `npm ci --ignore-scripts` to install the locked dependencies, `npm test` to build and test, and `npm pack --dry-run` to inspect the published files.
 
+## Releases
+
+Pushing a `v` tag that matches `package.json` on a commit in `master` history publishes to npm after the build and tests pass.
+
+Run a manual dry run and inspect its status from the GitHub CLI.
+
+```bash
+gh workflow run 'Publish package' --ref master -f dry_run=true
+gh run list --workflow 'Publish package'
+```
+
 
 ## License
 
