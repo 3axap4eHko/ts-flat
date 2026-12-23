@@ -52,6 +52,56 @@ test('keeps bare imports and parses TSX without changing template contents', asy
   assert.match(source, /<div>\{sep\}\{value\}<\/div>/);
 });
 
+test('runs with repeated external import bindings and keeps the other bindings', async t => {
+  const root = await fixture(t, {
+    'entry.ts': [
+      "import { basename } from 'node:path';",
+      "import { first } from './first';",
+      "import { second } from './second';",
+      "console.log(JSON.stringify([first, second, basename('/tmp/entry')]));",
+    ].join('\n'),
+    'first.ts': [
+      "import path, { basename } from 'node:path';",
+      "import * as pathUtils from 'node:path';",
+      "export const first = [basename('/tmp/first'), path.extname('first.ts'), pathUtils.basename('/tmp/leaf')];",
+    ].join('\n'),
+    'second.ts': [
+      "import { default as path, basename, basename as leaf, extname } from 'node:path';",
+      "import * as pathUtils from 'node:path';",
+      "export const second = [basename('/tmp/second'), path.extname('second.ts'), pathUtils.basename('/tmp/leaf'), leaf('/tmp/alias'), extname('second.ts')];",
+    ].join('\n'),
+  });
+
+  const output = join(root, 'out.mjs');
+  await writeFile(output, await flat(join(root, 'entry.ts')));
+  const execution = spawnSync(process.execPath, [output], { encoding: 'utf-8' });
+  assert.ifError(execution.error);
+  assert.equal(execution.status, 0, execution.stderr);
+  assert.deepEqual(JSON.parse(execution.stdout), [['first', '.ts', 'leaf'], ['second', '.ts', 'leaf', 'alias', '.ts'], 'entry']);
+});
+
+test('keeps distinct import attributes and side-effect imports', async t => {
+  const root = await fixture(t, {
+    'entry.ts': "import './first';\nimport './second';\nimport './different';\n",
+    'first.ts': [
+      "import data from 'external' with { type: 'json' };",
+      "import type { Stats } from 'node:fs';",
+    ].join('\n'),
+    'second.ts': [
+      'import data from "external" with { type: "json" };',
+      "import type { Stats } from 'node:fs';",
+      "import 'external';",
+    ].join('\n'),
+    'different.ts': "import data from 'external' with { type: 'text' };",
+  });
+
+  const source = await flat(join(root, 'entry.ts'));
+  assert.equal(source.match(/import data from /g)?.length, 2);
+  assert.equal(source.match(/import type \{ Stats \} from /g)?.length, 1);
+  assert.match(source, /import data from 'external' with \{\s*type: 'text'/);
+  assert.match(source, /import 'external';/);
+});
+
 test('single-file CLI writes output and reports missing arguments', async t => {
   const root = await fixture(t, { 'entry.ts': 'export const value = 42;\n' });
   const success = cli(root, 'ts-flat', './entry.ts', './output.ts');
